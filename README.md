@@ -1,286 +1,241 @@
 # Vibecoder Skill Stack
 
-Skills, subagents, and hooks for [Claude Code](https://claude.com/claude-code)
-that convert senior-engineer judgment into explicit procedure — built to make
-an implementation-strong model like Claude Sonnet plan with the depth of
-Anthropic's frontier planning models (Claude Fable), every session, without
-being asked. If you vibecode — describing what you want and trusting the
-model with the how — this stack is the engineering discipline you'd otherwise
-have to supply yourself.
+Instructions for [Claude Code](https://claude.com/claude-code) that make it
+plan, test, and explain itself like a careful senior engineer — instead of
+just writing code and hoping it's right. Built for **vibecoders**: people who
+describe what they want and let the AI handle the how, without necessarily
+reading every line it writes. This stack is the safety net and discipline
+that a human engineer would normally provide.
 
 > This project is not affiliated with, endorsed by, or sponsored by
 > Anthropic. "Claude", "Fable", and "Sonnet" are Anthropic product names,
-> referenced here descriptively.
+> referenced here only to describe what this project does.
 
-## The problem this solves
+## What problem does this solve?
 
-Coding models are excellent implementers but do not spontaneously do the
-things that make projects survive: hunt for every caveat before committing
-to a design, challenge a flawed premise instead of politely building on it,
-test version-sensitive APIs against the live install before writing a module
-on top of them, or tell you when they quietly diverged from the plan you
-approved.
+Left alone, an AI coding assistant will happily build the wrong thing
+confidently, skip testing anything but the happy path, quietly change its
+mind about a decision you already made, and use words like "safe" and
+"minor" to describe changes you never actually got to evaluate.
 
-Telling a model to "be thorough" changes nothing — it nods along and behaves
-identically. What works is **procedure**: checklists it must fill in, output
-sections that must exist, labels every claim must carry, and explicit stop
-conditions. A capable model follows a good procedure faithfully; it just
-won't invent the procedure itself. This stack is that procedure, extracted
-from real multi-session projects where the undisciplined version failed in
-exactly the ways described above.
+Just telling it "be careful" doesn't work — it agrees, and then does the
+same thing anyway. What actually works is giving it a **checklist it has to
+fill out**, not advice it can nod along to. That's what everything in this
+stack is: a set of forms Claude has to complete before it's allowed to call
+something done.
 
-## What's in the box — in plain language
+## Three words you need to know
 
-Three words, then no more jargon:
+- **Skill** — a set of instructions Claude reads automatically when it
+  recognizes the situation calls for it. You usually don't have to ask for
+  it by name; it activates on its own, the same way it decided to read the
+  skills below to help write this file.
+- **Agent** — a helper Claude sends off to do one specific job (like a
+  security check) and report back, so the main conversation isn't cluttered
+  with the details.
+- **Hook** — a small program that runs automatically at a fixed moment,
+  every time, no matter what — like "right before any file gets written."
+  Unlike a skill, it doesn't depend on Claude remembering to do something.
 
-- A **skill** is an instruction sheet Claude automatically reads when it
-  recognizes the situation the sheet covers.
-- An **agent** is a specialist helper Claude hands a subtask to; it does one
-  job off to the side and reports back.
-- A **hook** is a small program your computer runs automatically at fixed
-  moments (like "right before Claude writes a file") — it doesn't rely on
-  Claude remembering; it always runs.
+## What's included
 
-### The seven skills
+### Skills — things Claude does automatically as you work
 
-**`deep-planning` — makes "plan this" produce a plan you can actually trust.**
-Forces every plan through a fixed sequence: restate the request and flag
-every ambiguous phrase; say whether the idea is even sound before designing
-it; tag every technical claim as *verified*, *educated guess*, or *don't
-know*; list how each feature can go wrong against a fixed ten-item
-checklist; and put every question for you in one numbered list at the end.
-*Without it:* a confident plan that quietly assumes a feature your platform
-doesn't have, and clarifying questions trickling in for an hour. *With it:*
-the shaky assumptions are labeled, the fatal flaw is caught on paper, and
-you answer everything in one sitting.
+| Skill | What it does | When it kicks in |
+|---|---|---|
+| `deep-planning` | Turns "plan this" into an actual plan: restates what you asked for, flags anything unclear, labels every claim as confirmed / guessed / unknown, and lists everything that could go wrong before any code gets written. | "Plan X", "how should I approach this", "is this even a good idea" |
+| `build-from-plan` | Makes sure a build session builds the plan you approved — not a different one Claude quietly preferred. States its understanding up front, tests risky assumptions before writing code, and reports every place it had to deviate. | Any session working from an approved plan document |
+| `verify-first` | Before Claude relies on something it only knows from documentation, it tests that claim against your real, running project instead of trusting the docs. | Whenever code is about to depend on an unverified detail (an API, a setting, a limit) |
+| `minimal-first` | Forces the simplest correct solution. Before writing anything new, it checks: can this be deleted instead? Does the code already handle this somewhere else? Only writes new code once every cheaper option is ruled out, in writing. | "Keep it simple", "don't over-engineer", any time a new dependency or file is about to be added |
+| `qa-sweep` | Tests your running app systematically instead of a quick click-around, and produces a report you can act on: what was tested, what wasn't, and exact steps to reproduce every bug found. | "Test this", "is this ready to ship", "find bugs" |
+| `explain-changes` | Before Claude asks your permission to change something, it explains what that change actually does in plain English — no reassuring words like "safe" or "minor" — next to the technical detail. | Every time Claude is about to make a change that needs your OK |
+| `orchestrate` | Coordinates the other skills when a task needs more than one of them: decides what happens first, what happens after, and what can happen at the same time — and passes a clean note between steps instead of a vague summary. | "Test it, fix what you find, and check the fixes"; any multi-step request |
 
-**`build-from-plan` — makes "implement the plan" mean the plan, not a remix.**
-Claude reads the whole plan first and posts a short contract ("here's what I
-understand this phase to be"), tests the plan's risky assumptions *before*
-writing feature code, and ends every session with a deviation report — a
-table of every place the built thing differs from the plan, and why.
-Decisions you already made (including features you cut) are off the table.
-*Without it:* silent substitutions you discover weeks later. *With it:* an
-honest ledger, including "I built your decision as specified but think it's
-wrong, because…".
+### Agents — helpers Claude sends off to do one job
 
-**`verify-first` — makes Claude test the ground before building on it.**
-Before depending on anything known only from documentation — an API, a
-config format, a rate limit — Claude lists the facts the design stands on,
-sorts them by "if this is wrong, does the design change?" and "would we even
-get an error?", and probes the risky ones against the real, running thing.
-Results accumulate in VERIFICATION.md with prediction-vs-observed records.
-*Without it:* a whole module built on a documented method that doesn't exist
-in your installed version — silently wrong, no error. *With it:* a
-one-minute probe finds that out before the module exists.
+| Agent | What it does | When Claude uses it |
+|---|---|---|
+| `deep-planner` | A second opinion on one hard decision mid-project, done with the same rigor as a full planning session. | A build hits a decision the original plan didn't cover |
+| `plan-compliance-reviewer` | Compares what was actually built to what was approved, and flags anything that changed without being mentioned. | End of a build phase, before saving the work permanently |
+| `verification-runner` | Runs the checks that confirm whether something Claude assumed is actually true, and keeps a written record. | Before Claude builds on an unverified assumption |
+| `caveat-hunter` | Looks for everything that could go wrong with a proposed design before any code exists, using a fixed checklist so nothing gets skipped. | Before building a new feature, especially one touching user data or approvals |
+| `security-reviewer` | Reviews changed code for security problems the way an attacker would, and double-checks that any bug fix actually fixes the problem instead of just hiding it. | Before code is saved permanently, and whenever the security hook (below) flags something |
 
-**`minimal-first` — makes "keep it simple" something you can audit.**
-Before writing anything, Claude walks a fixed ladder of cheaper options —
-delete code? reuse what's there? standard library? the platform itself? a
-package already installed? — and only writes new code when every cheaper
-rung has a written, task-specific reason it won't work. Every addition (a
-dependency, a file, an abstraction) is "paid for" in a ledger naming the
-cheaper alternative considered and why it fails, and every delivery ends
-with a receipt of lines/files/dependencies added, taken from the actual
-diff. One hard bound: the cheapest fix must be the cheapest *correct* fix —
-hiding a symptom (swallowing an exception, disabling a failing test) is a
-defect by definition. *Without it:* "keep it simple" lasts two responses.
-*With it:* the ladder verdict and ledger exist or the output is defective.
+### The hook — runs automatically, no request needed
 
-**`qa-sweep` — makes "test it" produce a report instead of a vibe.**
-Before touching the app, Claude writes a test charter: every screen,
-endpoint, and command it will test, where that list came from, and which
-checks each gets. Then it works the list against the *running* app. Every
-surface lands in a coverage table as pass, fail, blocked, or untested —
-untested must be written down with a reason, never silently skipped. Every
-bug is recorded at find-time with numbered reproduction steps and real error
-text. The ship/no-ship verdict is computed from bug severities — one
-data-loss bug can't hide behind twenty passing cosmetics. Report-only by
-default; fix mode finishes the whole sweep first, then fixes worst-first and
-re-runs each bug's own repro steps to prove the fix. *Without it:* "I tested
-it and everything works" means ninety seconds on the happy path. *With it:*
-you can see exactly what was tested, what wasn't and why, and reproduce
-every bug from its write-up.
+`security-write-gate` checks every single file Claude writes, in a
+fraction of a second, the moment it happens. If the content looks like a
+real password or access key, the write is **blocked immediately**. Lower-
+confidence issues (like a security setting turned off) don't block the
+write, but Claude is warned right away. It deliberately skips AI-level
+thinking on every write — that would make every edit noticeably slower —
+so the deeper judgment calls happen separately, in `security-reviewer`,
+at natural stopping points instead of on every keystroke.
 
-**`explain-changes` — makes permission prompts readable by humans.**
-Right before any change you'd be asked to approve — and before anything
-destructive or anything that sends data off your machine — Claude writes a
-short block in plain words: what it's about to do, which actual files or
-accounts are touched, whether it can be undone (and *how*, or "unknown"),
-followed by the technical detail. A word list is banned from the summary —
-"safe", "minor", "routine", "just" — because its job is to describe the
-change, not talk you into it. *Without it:* approving on vibes. *With it:*
-a real decision in ten seconds, and honest "this is too tangled to
-summarize briefly" instead of an invented tidy story.
+### A worked example
 
-**`orchestrate` — makes the skills work as a team instead of taking turns.**
-For tasks needing several disciplines at once ("test it, fix what you find,
-security-check every fix"), Claude first posts a plan of who does what:
-which disciplines apply to everything, which form an assembly line (find a
-bug → fix it minimally → security-check the fix → re-verify), and which
-independent checks run in parallel helpers. Every handoff is a structured
-document — the tester's bug report is exactly what the fixer receives; the
-fixer's note (including "here's how this bug would still be caught if it
-came back") is exactly what the security check receives. Hard brakes: three
-attempts per bug then it's parked and reported; fixes that keep breaking the
-same spot stop the loop and escalate, because at that point the design is
-wrong and more laps won't help.
+`examples/project-skill/` shows how to write down the hard-won rules for
+*your own* codebase — the quirks of your platform, the bugs you've already
+found once — so future sessions don't rediscover them the hard way. Skills
+you install from this stack are general; this is the pattern for writing
+one that's specific to your project.
 
-### The five specialists (agents)
+## A worked example: how several of these work together
 
-**`deep-planner`** — a senior architect on call mid-build. When the work
-hits a fork the plan didn't anticipate, it thinks that one decision through
-with full planning discipline and returns a one-page brief with exactly one
-recommendation and what evidence would change it. Without it, the build
-session improvises the decision in thirty seconds and keeps typing.
+Say you tell Claude: *"Test my app, fix anything you find, and make sure
+the fixes don't introduce new problems."* That one sentence touches four
+different skills, in a specific order, each one feeding the next.
 
-**`plan-compliance-reviewer`** — the auditor who compares what was built to
-what was agreed. Reads the plan, reads the changes, files a verdict on every
-point where they could disagree. Its reason to exist is one finding: the
-**silent deviation** — a difference nobody mentioned. It never edits; it
-reports.
+To show the mechanics without exposing anyone's real code, here's a stand-in
+example: a simple recipe app that lets you flip through a list of recipes.
 
-**`verification-runner`** — the lab tech who runs the tests and keeps the
-notebook. One probe per fact, prediction written before each probe, raw
-results pasted verbatim, everything logged. "Confirmed" always means
-"observed on the real thing, this version, this date" — never "the docs
-said so".
+1. **`orchestrate` goes first, but doesn't test or fix anything itself.**
+   It just draws the map: "qa-sweep looks for problems first, then
+   minimal-first fixes what's found, then security-reviewer checks the fix
+   — in that order, because each step needs the previous one's output before
+   it can start."
 
-**`caveat-hunter`** — the pessimist you consult before writing any code.
-Hand it a design; it assumes the thing already failed in production and
-works backwards, one entry per category of a fixed checklist (data loss,
-undo, staleness, version differences, silent failures, half-done batches,
-weird input, flaky networks, performance, and which way every failure
-resolves). Risks arrive as ranked table rows instead of incidents.
+2. **`qa-sweep` tests the running app and finds a bug.** When the recipe
+   list is empty, the app tries to display "recipe number -1", which
+   doesn't exist. Instead of a vague "something's off," it writes this down
+   with a severity level and the exact steps to make it happen again —
+   something a different person (or a future Claude session) could act on
+   without needing to ask follow-up questions.
 
-**`security-reviewer`** — the security engineer at the door, not in your
-keyboard. At checkpoints (before commits, at phase ends) it reads changed
-code the way an attacker would: can outside input reach a query or a shell
-command? Can the wrong person reach this function? Do errors fail toward
-"allow"? It also rules on every warning the tripwire below raised —
-confirmed or dismissed with a reason, nothing fades away — and it
-explicitly hunts for "fixes" that hide a bug instead of fixing it.
+3. **`minimal-first` designs the smallest real fix.** Before writing
+   anything, it checks whether the app already handles a similar situation
+   elsewhere — and it does: nine other places in the code already stop a
+   number from going below zero the same way. So the fix reuses that
+   existing approach in one line, instead of introducing a new function,
+   a new setting, or a new library nobody asked for.
 
-### The hook
+4. **`security-reviewer` checks the fix before it's trusted.** Its one job
+   here is making sure the fix actually corrects the problem instead of
+   quietly hiding it — for example, by deleting the check that found the
+   bug, or by catching the error and ignoring it. In this example, it also
+   traced what the bug would actually have caused if left alone: not just
+   an error message, but silent, incorrect data elsewhere in the app with
+   no warning to the user — which is worse than a crash, and worth knowing
+   before deciding how urgent the fix is.
 
-**`security-write-gate`** — a tripwire on every single write. A tiny local
-program (~0.1s) inspects the content of every file write Claude makes, as
-it happens. Near-certain credential material — cloud keys, private keys,
-API tokens — is **blocked before the write lands**, with the reason fed
-back to Claude. Risky-but-sometimes-legitimate patterns (disabled
-certificate checks, shell commands built from strings, unsafe
-deserialization) go through with an immediate warning. It deliberately does
-*not* run an AI review per keystroke — that would make coding feel broken;
-the heavy thinking belongs to `security-reviewer` at natural pauses.
+5. **`explain-changes` writes the plain-English summary you'd actually
+   see** before this gets applied: "This changes one line so that flipping
+   through an empty recipe list can't quietly corrupt data elsewhere in the
+   app. Reversible: yes — this is tracked, and the previous version can be
+   restored." The technical detail sits right next to it for anyone who
+   wants it.
 
-### The worked example
+Nothing above required you to know what an "index," a "null," or a "race
+condition" is — each skill translates as it goes. What you get at the end
+is a short report you can act on, not a wall of code you have to trust
+blindly.
 
-**`examples/project-skill/`** — a real, sanitized project-level skill (an
-Adobe After Effects extension) showing how to encode *your* project's scar
-tissue on top of the general stack: platform walls stated as tested facts,
-hard rules each carrying their reason, a fast test-against-the-real-app
-loop, and a symptom → cause → fix table of bugs already paid for once.
-Write yours after the pain, not before.
+## The general pattern behind all of them
 
-## How it hangs together
+Whatever the task, it tends to follow the same shape:
 
-```
-idea ──deep-planning──▶ plan + open questions ──you answer──▶ LOCKED plan
-LOCKED plan ──build-from-plan──▶ Phase Contract
-           ──verify-first / verification-runner──▶ entry gate passes (or STOP)
-           ──build (minimal-first governs how)──▶ exit gate evidence + Deviation Report
-           ──plan-compliance-reviewer (optional)──▶ PASS/FAIL before commit
-           ──qa-sweep──▶ coverage table + SHIP/NO-SHIP before release
-```
-
-While code is written, the security gate checks every write and
-`explain-changes` keeps every approval readable. `caveat-hunter`
-stress-tests designs before code exists; `security-reviewer` rules on gate
-warnings at each checkpoint; `deep-planner` handles forks the plan didn't
-see. Multiple skills can be active in one session (descriptions are always
-in context; invoked bodies persist) — `orchestrate` adds the coordination:
-who hands what to whom, what runs in parallel subagents, and when loops
-must stop. The net effect: careful-engineer behavior stops depending on the
-model's mood and starts being the procedure.
+1. **Something needs deciding** → `deep-planning` (or `deep-planner`,
+   mid-project) writes the decision down instead of guessing silently.
+2. **You approve a plan** → `build-from-plan` and `minimal-first` make sure
+   what gets built matches it, using the least code necessary to do so.
+3. **Something needs testing** → `qa-sweep` produces a report, not a vibe.
+4. **A bug gets fixed** → `security-reviewer` checks the fix is real before
+   anyone trusts it.
+5. **Anything risky needs your OK** → `explain-changes` makes the ask
+   understandable, while the `security-write-gate` hook is already watching
+   every file write in the background, unprompted.
+6. **More than one of the above is happening at once** → `orchestrate` is
+   what keeps them from tripping over each other.
 
 ## Install
 
-Skills are folders; agents are single markdown files.
+A **skill** is a folder; an **agent** is a single file. Both go inside a
+hidden `.claude` folder that Claude Code already looks in automatically.
 
 ```bash
-# personal level — available in every project
+# personal — available in every project on this machine
 cp -R skills/* ~/.claude/skills/
 cp agents/*.md ~/.claude/agents/
 ```
 
-Project-level install (fires only in that repo, versioned with the code) is
-the same thing under the repo: `<repo>/.claude/skills/` and
-`<repo>/.claude/agents/`. The security gate is a hook, not a skill — see
-its section below for wiring.
+To install into just one project instead of your whole machine, copy into
+that project's own `.claude/skills/` and `.claude/agents/` folders instead
+of the `~/.claude/` ones above. The hook is wired separately — see
+"Continuous security gate" below.
 
-**Adopt incrementally.** Suggested order: `verify-first` +
-`build-from-plan` first (they change what a build session does on day one),
-`deep-planning` second, `minimal-first` and `qa-sweep` when you feel their
-absence (bloated diffs; "works on my machine" releases), `explain-changes`
-and the gate when you want the safety layer, `orchestrate` once its
-pipeline stages are installed, agents last. If you already run other skill
-suites, check for trigger overlap first — two skills firing on "keep it
-simple" is worse than one.
+**Don't install everything on day one.** A good order: `verify-first` +
+`build-from-plan` first (they change what a build session does
+immediately), `deep-planning` second, `minimal-first` and `qa-sweep` once
+you notice their absence (bloated code; "works on my machine" surprises),
+`explain-changes` and the hook when you want the safety layer, `orchestrate`
+once the skills it coordinates are already installed, agents last. If you
+already use a different set of AI coding tools, check whether any of their
+skills respond to the same trigger words before installing these alongside
+them — you don't want two skills answering "keep it simple" at once.
 
-## Model configuration
+## Which AI model each agent should use
 
-`agents/deep-planner.md` ships with `model: fable`. Set it to the strongest
-planning model your plan offers — `fable` if you have Claude Fable/Mythos
-access, otherwise `opus`. It runs rarely and a wrong design decision costs
-far more than the invocation. `plan-compliance-reviewer`,
-`verification-runner`, and `security-reviewer` are deliberately `sonnet`:
-their procedures are mechanical and carry them. `caveat-hunter` defaults to
-`opus` — the checklist provides structure, but scenario quality benefits
-from a stronger model.
+Claude Code lets you assign a different underlying model to each agent.
+`deep-planner` is set to `fable` (Claude's strongest planning model) if you
+have access to it, otherwise use `opus`, the next strongest. It's used
+rarely, and a bad decision here costs far more than the extra expense of a
+stronger model. `plan-compliance-reviewer`, `verification-runner`, and
+`security-reviewer` are set to `sonnet` on purpose — their jobs are
+checklist-driven, so a faster, cheaper model does the job just as well.
+`caveat-hunter` uses `opus` as a middle ground: the checklist gives it
+structure, but imagining realistic failure scenarios benefits from a
+stronger model.
 
-## Wiring into your repo
+## Making skills trigger reliably in your project
 
-Skills trigger off their descriptions, but a line in your project's
-CLAUDE.md makes firing deterministic at the moments that matter:
-
-```markdown
-- PLAN.md is the locked source of truth. Build sessions follow the
-  build-from-plan skill: Phase Contract first, entry-gate verification
-  before feature code, Deviation Report at session end.
-- Any new call against <your versioned platform/API> is verified live
-  (verify-first skill) before commit; results go in VERIFICATION.md.
-- Planning requests use the deep-planning skill; deliver the plan with a
-  consolidated open-questions section and wait for answers before building.
-```
-
-**Optional pattern — automatic reviews at phase boundaries:**
+Skills mostly activate on their own, but a short note in your project's
+`CLAUDE.md` file (a file Claude Code reads automatically at the start of
+every session in that project) makes it happen every time instead of most
+of the time:
 
 ```markdown
-- At the end of each build phase, dispatch the plan-compliance-reviewer
-  agent on the phase diff before committing.
+- PLAN.md is the approved plan. Build sessions follow the build-from-plan
+  skill: state understanding first, verify risky assumptions before writing
+  code, report any deviation at the end.
+- Any new use of an external service or API is checked against the real
+  thing first (verify-first skill) before it's relied on.
+- Planning requests use the deep-planning skill; deliver a plan with open
+  questions listed together, and wait for answers before building.
 ```
 
-Cost tradeoff: one extra agent run per phase. Worth it wherever the plan is
-high-stakes (data, money, approvals); skip it for small projects.
+**Optional — automatic review at the end of each phase:**
 
-## Continuous security gate (hook)
+```markdown
+- At the end of each build phase, run the plan-compliance-reviewer agent
+  on the changes before saving them permanently.
+```
 
-Two layers, split by an honest latency budget — an LLM review on every
-write would add seconds to every edit, so the per-write layer is
-deterministic and the LLM layer runs at checkpoints:
+This costs one extra check per phase. Worth it for anything touching real
+data, money, or user permissions; skip it for small personal projects.
 
-- **Layer 1 — every write, ~0.1s:** `hooks/security-write-gate.py` scans
-  each Edit/Write/MultiEdit/NotebookEdit. High-confidence credential
-  material is **blocked before the write lands** (PreToolUse);
-  injection-prone constructs are **surfaced as advisories** after the write
-  (PostToolUse, which by design cannot block). Stdlib-only; fails open — a
-  tripwire, not your only defense.
-- **Layer 2 — checkpoints:** the `security-reviewer` agent does the
-  data-flow work patterns can't, and must resolve every layer-1 advisory as
-  CONFIRMED or DISMISSED.
+## Continuous security gate (the hook)
 
-Wiring — copy the script somewhere stable, then add to
-`~/.claude/settings.json` (or a project's `.claude/settings.json`):
+This runs in two stages, because checking every single file write with a
+full AI review would make coding noticeably slower — so the fast check runs
+every time, and the slower, smarter check runs only when needed:
+
+- **Every write, instantly:** `hooks/security-write-gate.py` scans each
+  file the moment Claude tries to write it. If it looks like a real
+  password or access key, the write is **blocked** before it happens. Less
+  certain issues (like a security setting turned off) are allowed through
+  but flagged immediately. This part never calls an AI model — it's a fast,
+  simple pattern check, and it fails safe: if the check script itself
+  breaks, it lets the write through rather than freezing your session.
+- **At natural pauses:** the `security-reviewer` agent does the deeper
+  thinking a simple pattern check can't — like tracing whether user input
+  could reach a database query — and must explicitly clear or confirm
+  every warning the fast check raised. Nothing is allowed to just be
+  forgotten.
+
+**Setup:** copy `hooks/security-write-gate.py` somewhere on your computer,
+then add this to `~/.claude/settings.json` (Claude Code's own settings
+file — create it if it doesn't exist yet), replacing the file path with
+wherever you saved the script:
 
 ```json
 {
@@ -299,38 +254,48 @@ Wiring — copy the script somewhere stable, then add to
 }
 ```
 
-Escape hatches: `SECURITY_GATE_OFF=1` disables it for a session; a
-`security-gate: allow` line inside the written content waives one write
-(test fixtures with fake keys). Both are visible, deliberate acts.
+("PreToolUse" and "PostToolUse" just mean "right before" and "right after"
+Claude uses a tool — in this case, any tool that writes a file.)
 
-Installation check (doubles as live verification): ask Claude to write a
-file containing a fake AWS access key — the canonical docs example is
-`AKIA` immediately followed by `IOSFODNN7EXAMPLE` as one string — and
-confirm the write is blocked with the gate's message. During this stack's
-own development, the gate blocked its author's edit exactly this way,
-minutes after being wired.
+If it ever blocks something you genuinely meant to write (a fake password
+in a test file, for example), you have two ways around it: set
+`SECURITY_GATE_OFF=1` to turn it off for that session, or add the line
+`security-gate: allow` inside the file content to clear that one write.
+Both are visible, deliberate choices — nothing gets silently bypassed.
 
-**Division of labor:** the gate checks security per write;
-`security-reviewer` checks security at checkpoints;
-`plan-compliance-reviewer` checks plan fidelity at phase ends. No overlap,
-no gap.
+**To check it's working:** ask Claude to write a file containing a fake
+cloud access key (any of the well-known public example keys used in cloud
+providers' own documentation will do) and confirm the write gets blocked
+with an explanation. This isn't hypothetical — during this stack's own
+development, the gate caught exactly this kind of thing by accident within
+minutes of being turned on.
 
-## Conventions the stack assumes
+**Division of labor, so nothing gets checked twice or missed entirely:**
+the hook checks every write for security issues; `security-reviewer`
+checks security more deeply at natural pauses; `plan-compliance-reviewer`
+checks that the plan was followed, not security at all. Each one has one
+job.
 
-- A **locked plan** is a self-contained markdown file marked
-  source-of-truth, with every open question answered and folded in.
-- **VERIFICATION.md** lives in the project root and is append-per-phase.
-- Labels `[VERIFIED]` / `[HYPOTHESIS]` / `[UNKNOWN]` mean exactly what
-  `deep-planning` defines; all artifacts share that vocabulary.
-- Sections marked **non-negotiable** are hard rules; a session using these
-  skills must not treat them as suggestions.
+## A few definitions this stack relies on
+
+- **Locked plan** — a plan document where every open question has been
+  answered and is no longer up for debate. Build sessions treat it as
+  final, not as a first draft.
+- **`[VERIFIED]` / `[HYPOTHESIS]` / `[UNKNOWN]`** — labels the planning
+  skill puts on every technical claim: *verified* means tested against the
+  real thing, *hypothesis* means "the documentation says so, but it hasn't
+  been tested," and *unknown* means nobody knows yet. All the skills use
+  these three labels the same way.
+- **Non-negotiable** — a rule marked this way in a skill is a hard rule,
+  not a suggestion Claude can weigh against convenience.
 
 ## Contributing
 
-Issues and PRs welcome. The bar for changes: every instruction must be a
-verifiable requirement (a checklist, a required output, a stop condition) —
-if a model could nod along to your sentence without behaving differently,
-rewrite it before submitting.
+Issues and pull requests (proposed changes) are welcome. The bar for any
+change: every instruction has to be something Claude can be checked
+against — a checklist, a required output, a clear stop condition. If a
+sentence is advice a model could nod along to without actually changing
+its behavior, rewrite it before submitting.
 
 ## License
 
