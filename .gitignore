@@ -1,0 +1,8 @@
+# Owner-only notes — never publish
+PRIVATE-NOTES.md
+.DS_Store
+
+# Local tooling (graphify knowledge graph + machine-specific session config)
+graphify-out/
+CLAUDE.md
+.claude/
